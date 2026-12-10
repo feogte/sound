@@ -117,9 +117,33 @@ async def ccmixter_search(q):
             break
     return out
 
+
+async def own_catalog_search(q):
+    import os, json, unicodedata
+    from pathlib import Path
+    path = Path(os.getenv('CATALOG_PATH', '/app/data/catalog.json'))
+    def load():
+        if not path.is_file():
+            return []
+        return json.loads(path.read_text(encoding='utf-8'))
+    data = await asyncio.to_thread(load)
+    def norm(s):
+        return unicodedata.normalize('NFKC', str(s)).casefold().replace('ё','е')
+    terms = norm(q).split() if norm(q).strip() != 'music' else []
+    out = []
+    for t in data:
+        if not isinstance(t, dict) or not all(t.get(k) for k in ('id','title','artist','url','license','source')):
+            continue
+        if not str(t['url']).startswith('https://'):
+            continue
+        hay = norm(' '.join(str(t.get(k,'')) for k in ('title','artist','genre','aliases')))
+        if all(term in hay for term in terms):
+            out.append(dict(t, id='novera:'+str(t['id']), provider='Novera Sound', genre=t.get('genre') or 'Music'))
+    return out[:100]
+
 async def search(q):
     import logging
-    groups = await asyncio.gather(audius_search(q), legacy_search(q),
+    groups = await asyncio.gather(own_catalog_search(q), audius_search(q), legacy_search(q),
                                   jamendo_search(q), commons_search(q), ccmixter_search(q), return_exceptions=True)
     valid = []
     for group in groups:
