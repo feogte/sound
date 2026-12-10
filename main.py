@@ -16,7 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import Command
 from aiogram.types import Message, InlineKeyboardMarkup, InlineKeyboardButton, WebAppInfo, ReplyKeyboardRemove
-from music import search
+from music import search, catalog_worker
 from pathlib import Path
 
 def db():
@@ -102,11 +102,13 @@ async def lifespan(app):
             if not t.cancelled() and t.exception():
                 logging.error('Telegram polling failed: %s', type(t.exception()).__name__)
         task.add_done_callback(report_polling)
+        catalog_task = asyncio.create_task(catalog_worker())
         try:
             yield
         finally:
             task.cancel()
-            await asyncio.gather(task, return_exceptions=True)
+            catalog_task.cancel()
+            await asyncio.gather(task, catalog_task, return_exceptions=True)
     finally:
         await bot.session.close()
 app=FastAPI(lifespan=lifespan)
