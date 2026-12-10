@@ -1,12 +1,11 @@
 import os
 ADMIN_ID = 8872934046
-BOT_TOKEN = "ЖОПА"  # Вставь токен от BotFather вместо ЖОПА
-BOT_TOKEN = (os.getenv("BOT_TOKEN", "").strip() if BOT_TOKEN == "ЖОПА" else BOT_TOKEN.strip())
+BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
 if not BOT_TOKEN:
     raise RuntimeError('BOT_TOKEN is missing: set it in Bothost environment variables')
 if any(ch.isspace() for ch in BOT_TOKEN):
     raise RuntimeError('BOT_TOKEN contains whitespace: paste only the token from BotFather')
-APP_URL = os.getenv('APP_URL', '')
+APP_URL = 'https://bot-1796584212-5130-fegote.bothost.tech'
 DB_PATH = os.getenv('DB_PATH', 'novera.db')
 import asyncio, json, sqlite3, hashlib, hmac, time, random, logging
 logging.basicConfig(level=logging.INFO)
@@ -16,7 +15,7 @@ from fastapi import FastAPI, Request, HTTPException
 from fastapi.staticfiles import StaticFiles
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import Command
-from aiogram.types import Message, InlineKeyboardMarkup, InlineKeyboardButton, WebAppInfo
+from aiogram.types import Message, InlineKeyboardMarkup, InlineKeyboardButton, WebAppInfo, ReplyKeyboardRemove
 from music import search
 from pathlib import Path
 
@@ -42,12 +41,22 @@ def auth(req):
     return uid
 bot=Bot(BOT_TOKEN) if BOT_TOKEN else None
 dp=Dispatcher(); pending={}
-def menu():return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text='Открыть Novera Sound',web_app=WebAppInfo(url=APP_URL))]])
+def menu():
+    rows=[]
+    if APP_URL.startswith('https://'):
+        rows.append([InlineKeyboardButton(text='🎧 Открыть Novera Sound',web_app=WebAppInfo(url=APP_URL))])
+    rows.append([InlineKeyboardButton(text='Как пользоваться',callback_data='help_music')])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 @dp.message(Command('start'))
 async def start(m:Message):
     touch(m.from_user.id)
-    if maintenance() and m.from_user.id!=ADMIN_ID:return await m.answer('Технические работы')
-    await m.answer('Novera Sound',reply_markup=menu() if APP_URL.startswith('https://') else None)
+    if maintenance() and m.from_user.id!=ADMIN_ID:return await m.answer('🔧 Сейчас идут технические работы. Загляни позже.')
+    await m.answer('🎧 NOVERA SOUND\n\nТвоя музыка — твои правила.\n\n🔎 Найди любимого исполнителя\n🌊 Открой новую музыку в Моей волне\n♡ Собери собственный плейлист\n\nВся музыка в одном приложении.',reply_markup=ReplyKeyboardRemove())
+    await m.answer('Готов слушать? Открывай приложение.',reply_markup=menu())
+@dp.callback_query(F.data=='help_music')
+async def help_music(q):
+    await q.answer()
+    await q.message.answer('🔎 Поиск — введи название песни или исполнителя.\n🌊 Волна — новые песни по твоим предпочтениям.\n♡ Медиатека — сохранённые песни.\nПлеер находится внизу приложения.',reply_markup=menu())
 @dp.message(Command('admin'))
 async def admin(m:Message):
     if m.from_user.id!=ADMIN_ID:return
@@ -135,4 +144,4 @@ async def wave(request:Request):
 app.mount('/',StaticFiles(directory=Path(__file__).parent/'web',html=True),name='web')
 if __name__=='__main__':
     import uvicorn
-    uvicorn.run(app,host='0.0.0.0',port=int(os.getenv('PORT','8000')))
+    uvicorn.run(app,host='0.0.0.0',port=int(os.getenv('PORT','3000')))
