@@ -1,6 +1,6 @@
 import aiohttp, asyncio, re
 
-async def search(q):
+async def legacy_search(q):
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15)) as s:
         async def archive():
             safe=re.sub(r'[^\w\s-]', ' ', q)[:100]
@@ -28,3 +28,37 @@ async def search(q):
                 key=(t['title'].casefold(),t['artist'].casefold())
                 if key not in seen:out.append(t);seen.add(key)
         return out
+
+
+async def audius_search(q):
+    import os
+    base = 'https://api.audius.co/v1'
+    key = os.getenv('AUDIUS_API_KEY', '').strip()
+    headers = {'x-api-key': key} if key else {}
+    trending = not q.strip() or q.strip().lower() == 'music'
+    params = {'limit': 40}
+    if not trending:
+        params['query'] = q
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=12), headers=headers) as s:
+        async with s.get(base + ('/tracks/trending' if trending else '/tracks/search'), params=params) as r:
+            r.raise_for_status()
+            data = await r.json()
+    out = []
+    for t in data.get('data', []):
+        if not t.get('id') or t.get('is_streamable') is False or t.get('is_available') is False or t.get('stream_conditions') or t.get('is_premium') or t.get('is_unlisted'):
+            continue
+        tid = str(t['id'])
+        user = t.get('user') or {}
+        art = t.get('artwork') or {}
+        permalink = t.get('permalink') or ''
+        out.append(dict(id='audius:'+tid, title=t.get('title') or 'Untitled', artist=user.get('name') or 'Unknown', genre=t.get('genre') or 'Music', url=base+'/tracks/'+tid+'/stream', source='https://audius.co'+permalink if permalink.startswith('/') else 'https://audius.co', artwork=art.get('150x150') or art.get('480x480'), provider='Audius'))
+    return out
+
+async def search(q):
+    try:
+        tracks = await audius_search(q)
+        if tracks:
+            return tracks
+    except (aiohttp.ClientError, asyncio.TimeoutError, ValueError):
+        pass
+    return await legacy_search(q)
