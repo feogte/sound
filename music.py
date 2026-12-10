@@ -196,10 +196,10 @@ async def catalog_worker():
                 tmp = path.with_suffix('.tmp')
                 tmp.write_text(json.dumps(list(indexed.values()),ensure_ascii=False),encoding='utf-8')
                 tmp.replace(path)
-                await asyncio.sleep(5)
+                await asyncio.sleep(15)
             logging.info('Novera catalog: %d licensed tracks',len(indexed))
         except asyncio.CancelledError:
             raise
         except Exception:
             logging.exception('Catalog refresh failed')
-        await asyncio.sleep(21600)
+        await asyncio.sleep(60)
