@@ -163,3 +163,43 @@ async def search(q):
                 seen.add(key)
                 out.append(t)
     return out
+
+
+async def catalog_worker():
+    import os, json, logging
+    from pathlib import Path
+    path = Path(os.getenv('CATALOG_PATH', '/app/data/catalog.json'))
+    artists = ['Scally Milano','9mice','Kai Angel','OG Buda','Boulevard Depo',
+               'FRIENDLY THUG 52 NGG','Big Baby Tape','Kizaru','MAYOT','Heronwater',
+               'Платина','ЛСП','Баста','Мияги','Макан','Скриптонит','ATL',
+               'Oxxxymiron','Хаски','Три дня дождя','Кишлак','Триагрутрика',
+               'Travis Scott','Playboi Carti','Eminem','Drake','Kendrick Lamar']
+    while True:
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            data = json.loads(path.read_text(encoding='utf-8')) if path.exists() else []
+            indexed = {str(t['id']):t for t in data if isinstance(t,dict) and t.get('id')}
+            for artist in artists:
+                groups = await asyncio.gather(legacy_search(artist), jamendo_search(artist),
+                    commons_search(artist), ccmixter_search(artist), return_exceptions=True)
+                for group in groups:
+                    if not isinstance(group,list):
+                        continue
+                    for t in group:
+                        if not all(t.get(k) for k in ('id','title','artist','url','license','source')):
+                            continue
+                        if not str(t['url']).startswith('https://'):
+                            continue
+                        if artist.casefold() not in str(t['artist']).casefold():
+                            continue
+                        indexed[str(t['id'])] = t
+                tmp = path.with_suffix('.tmp')
+                tmp.write_text(json.dumps(list(indexed.values()),ensure_ascii=False),encoding='utf-8')
+                tmp.replace(path)
+                await asyncio.sleep(5)
+            logging.info('Novera catalog: %d licensed tracks',len(indexed))
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logging.exception('Catalog refresh failed')
+        await asyncio.sleep(21600)
