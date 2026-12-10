@@ -94,29 +94,7 @@ async def commons_search(q):
         lic=val('LicenseShortName').lower()
         if not (lic.startswith('cc by ') or lic in ('cc0','public domain')): continue
         if not info.get('url') or info.get('mime') not in ('audio/mpeg','audio/ogg','audio/flac','audio/wav','application/ogg'): continue
-        title=re.sub(r'\.[^.]+
-    import logging
-    groups = await asyncio.gather(audius_search(q), legacy_search(q),
-                                  jamendo_search(q), commons_search(q), ccmixter_search(q), return_exceptions=True)
-    valid = []
-    for group in groups:
-        if isinstance(group, list):
-            valid.append(group)
-        else:
-            logging.warning('Music provider failed: %s', type(group).__name__)
-    out, seen = [], set()
-    for i in range(max((len(g) for g in valid), default=0)):
-        for group in valid:
-            if i >= len(group):
-                continue
-            t = group[i]
-            key = tuple(re.sub(r'[^\w]+', '', str(t.get(k, '')).casefold())
-                        for k in ('title', 'artist'))
-            if key not in seen and t.get('url'):
-                seen.add(key)
-                out.append(t)
-    return out
-,'',p.get('title','').removeprefix('File:'))
+        title=p.get('title','').removeprefix('File:').rsplit('.',1)[0]
         out.append(dict(id='commons:'+str(p['pageid']),title=title,artist=val('Artist') or 'Unknown',genre='Music',url=info['url'],source=info.get('descriptionurl'),license=val('LicenseUrl') or lic,provider='Wikimedia Commons'))
     return out
 
@@ -142,7 +120,7 @@ async def ccmixter_search(q):
 async def search(q):
     import logging
     groups = await asyncio.gather(audius_search(q), legacy_search(q),
-                                  jamendo_search(q), return_exceptions=True)
+                                  jamendo_search(q), commons_search(q), ccmixter_search(q), return_exceptions=True)
     valid = []
     for group in groups:
         if isinstance(group, list):
