@@ -54,11 +54,44 @@ async def audius_search(q):
         out.append(dict(id='audius:'+tid, title=t.get('title') or 'Untitled', artist=user.get('name') or 'Unknown', genre=t.get('genre') or 'Music', url=base+'/tracks/'+tid+'/stream', source='https://audius.co'+permalink if permalink.startswith('/') else 'https://audius.co', artwork=art.get('150x150') or art.get('480x480'), provider='Audius'))
     return out
 
+async def jamendo_search(q):
+    import os
+    client_id = os.getenv('JAMENDO_CLIENT_ID', '').strip()
+    if not client_id:
+        return []
+    params = {'client_id': client_id, 'format': 'json', 'limit': 30,
+              'audioformat': 'mp32', 'include': 'musicinfo', 'search': q}
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as s:
+        async with s.get('https://api.jamendo.com/v3.0/tracks/', params=params) as r:
+            r.raise_for_status()
+            data = await r.json()
+    return [dict(id='jamendo:'+str(t['id']), title=t['name'],
+                 artist=t['artist_name'], genre='Music', url=t['audio'],
+                 source=t.get('shareurl'), artwork=t.get('image'),
+                 license=t.get('license_ccurl'), provider='Jamendo')
+            for t in data.get('results', [])
+            if t.get('audio') and t.get('id') and
+            re.search(r'creativecommons.org/(licenses/by/|publicdomain/zero/)', t.get('license_ccurl') or '')]
+
 async def search(q):
-    try:
-        tracks = await audius_search(q)
-        if tracks:
-            return tracks
-    except (aiohttp.ClientError, asyncio.TimeoutError, ValueError):
-        pass
-    return await legacy_search(q)
+    import logging
+    groups = await asyncio.gather(audius_search(q), legacy_search(q),
+                                  jamendo_search(q), return_exceptions=True)
+    valid = []
+    for group in groups:
+        if isinstance(group, list):
+            valid.append(group)
+        else:
+            logging.warning('Music provider failed: %s', type(group).__name__)
+    out, seen = [], set()
+    for i in range(max((len(g) for g in valid), default=0)):
+        for group in valid:
+            if i >= len(group):
+                continue
+            t = group[i]
+            key = tuple(re.sub(r'[^\w]+', '', str(t.get(k, '')).casefold())
+                        for k in ('title', 'artist'))
+            if key not in seen and t.get('url'):
+                seen.add(key)
+                out.append(t)
+    return out
