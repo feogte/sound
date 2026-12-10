@@ -73,6 +73,72 @@ async def jamendo_search(q):
             if t.get('audio') and t.get('id') and
             re.search(r'creativecommons.org/(licenses/by/|publicdomain/zero/)', t.get('license_ccurl') or '')]
 
+
+async def commons_search(q):
+    import html
+    from urllib.parse import quote
+    params = {'action':'query','format':'json','generator':'search',
+              'gsrnamespace':6,'gsrlimit':30,'gsrsearch':(q or 'music')+' filetype:audio',
+              'prop':'imageinfo','iiprop':'url|mime|extmetadata'}
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10),
+            headers={'User-Agent':'NoveraSound/1.0 (https://github.com/feogte/sound)'}) as s:
+        async with s.get('https://commons.wikimedia.org/w/api.php',params=params) as r:
+            r.raise_for_status()
+            data=await r.json()
+    out=[]
+    for p in data.get('query',{}).get('pages',{}).values():
+        info=(p.get('imageinfo') or [{}])[0]
+        meta=info.get('extmetadata',{})
+        def val(k):
+            return html.unescape(re.sub(r'<[^>]+>','',meta.get(k,{}).get('value',''))).strip()
+        lic=val('LicenseShortName').lower()
+        if not (lic.startswith('cc by ') or lic in ('cc0','public domain')): continue
+        if not info.get('url') or info.get('mime') not in ('audio/mpeg','audio/ogg','audio/flac','audio/wav','application/ogg'): continue
+        title=re.sub(r'\.[^.]+
+    import logging
+    groups = await asyncio.gather(audius_search(q), legacy_search(q),
+                                  jamendo_search(q), commons_search(q), ccmixter_search(q), return_exceptions=True)
+    valid = []
+    for group in groups:
+        if isinstance(group, list):
+            valid.append(group)
+        else:
+            logging.warning('Music provider failed: %s', type(group).__name__)
+    out, seen = [], set()
+    for i in range(max((len(g) for g in valid), default=0)):
+        for group in valid:
+            if i >= len(group):
+                continue
+            t = group[i]
+            key = tuple(re.sub(r'[^\w]+', '', str(t.get(k, '')).casefold())
+                        for k in ('title', 'artist'))
+            if key not in seen and t.get('url'):
+                seen.add(key)
+                out.append(t)
+    return out
+,'',p.get('title','').removeprefix('File:'))
+        out.append(dict(id='commons:'+str(p['pageid']),title=title,artist=val('Artist') or 'Unknown',genre='Music',url=info['url'],source=info.get('descriptionurl'),license=val('LicenseUrl') or lic,provider='Wikimedia Commons'))
+    return out
+
+async def ccmixter_search(q):
+    params={'f':'json','search':q or 'music','limit':30,'datasource':'uploads'}
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as s:
+        async with s.get('https://ccmixter.org/api/query',params=params) as r:
+            r.raise_for_status()
+            data=await r.json(content_type=None)
+    out=[]
+    if not isinstance(data,list): return out
+    for t in data:
+        lic=t.get('license_url') or ''
+        if not re.search(r'creativecommons\.org/(licenses/by/|publicdomain/zero/)',lic): continue
+        for f in t.get('files',[]):
+            url=f.get('download_url') or f.get('file_url') or ''
+            if not url.startswith('https://') or not (str(f.get('file_name','')).lower().endswith('.mp3') or url.lower().split('?')[0].endswith('.mp3')): continue
+            if not t.get('upload_id'): continue
+            out.append(dict(id='ccmixter:'+str(t['upload_id']),title=t.get('upload_name') or 'Untitled',artist=t.get('user_real_name') or t.get('user_name') or 'Unknown',genre='Music',url=url,source=t.get('file_page_url') or t.get('upload_page_url'),license=lic,provider='ccMixter'))
+            break
+    return out
+
 async def search(q):
     import logging
     groups = await asyncio.gather(audius_search(q), legacy_search(q),
