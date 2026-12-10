@@ -1,6 +1,6 @@
 import os
 ADMIN_ID = 8872934046
-BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
+BOT_TOKEN = (os.getenv("TELEGRAM_TOKEN", "").strip() or os.getenv("BOT_TOKEN", "").strip())
 if not BOT_TOKEN:
     raise RuntimeError('BOT_TOKEN is missing: set it in Bothost environment variables')
 if any(ch.isspace() for ch in BOT_TOKEN):
